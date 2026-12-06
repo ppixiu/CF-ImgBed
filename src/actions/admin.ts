@@ -2,97 +2,58 @@ import { defineAction, ActionError } from 'astro:actions';
 import { z } from 'astro:schema';
 import { customAlphabet } from 'nanoid';
 
+import type { ApiKeyListMetadata, ApiKeyRecord } from '~/lib/consts';
 import { simpleHash } from '~/lib/utils';
-import type { ApiKeyRecord, AppSettings } from '~/lib/consts';
-import {
-    APP_SETTINGS_KEY,
-    DEFAULT_MAX_FILES_PER_UPLOAD,
-    DEFAULT_MAX_FILE_SIZE_MB,
-} from '~/lib/consts';
+import { requireKv, requireUser } from '~/services/auth';
+import { batchGetKvJson, listAllKvKeys } from '~/services/kv';
+import { getAppSettings, updateAppSettings } from '~/services/settings';
 
-/**
- * Sanitizes a string to be used as an image prefix.
- * Allows alphanumeric characters, hyphens, and underscores.
- * Removes leading/trailing slashes and whitespace. Ensures no slashes within.
- */
-function sanitizeImagePrefix(prefix?: string): string {
-    if (!prefix || typeof prefix !== 'string') {
-        return '';
-    }
-    // Trim, remove leading/trailing slashes
-    let sanePrefix = prefix.trim().replace(/^\/+|\/+$/g, '');
-    // Allow only alphanumeric, hyphen, underscore. Remove any slashes.
-    sanePrefix = sanePrefix.replace(/[^a-zA-Z0-9_-]/g, '');
-    return sanePrefix;
-}
-
-/**
- * Validates if a string is a plausible hostname.
- * This is a basic check and might not cover all edge cases of valid hostnames
- * but aims to prevent common injection patterns.
- */
-function isValidHostname(hostname?: string): boolean {
-    if (!hostname || typeof hostname !== 'string' || hostname.length > 253) {
-        return false;
-    }
-    if (hostname.includes('://')) return false;
-
-    // Using a simpler regex that's common for basic validation, but may not be fully RFC compliant.
-    // This one prevents leading/trailing hyphens in segments and ensures TLD presence.
-    const basicHostnamePattern =
-        /^([a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,6}$/;
-    if (!basicHostnamePattern.test(hostname)) {
-        return false;
-    }
-    // Prevent path traversal or other odd characters that might slip through regex
-    if (
-        hostname.includes('/') ||
-        hostname.includes(':') ||
-        hostname.includes('?') ||
-        hostname.includes('#') ||
-        hostname.includes('@')
-    ) {
-        return false;
-    }
-    return true;
-}
+const API_KEY_ALPHABET =
+    '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const generateSecureId = customAlphabet(API_KEY_ALPHABET);
 
 export const admin = {
     getDashboardStats: defineAction({
         handler: async (_, { locals }) => {
-            const user = locals.user;
-            if (!user)
-                throw new ActionError({
-                    code: 'UNAUTHORIZED',
-                    message: 'Unauthorized',
-                });
-            const { IMGBED_KV } = locals.runtime.env;
-            if (!IMGBED_KV)
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message:
-                        'Server configuration error: KV namespace not found.',
-                });
+            requireUser(locals);
+            const kv = requireKv(locals);
             try {
-                const imageListResult = await IMGBED_KV.list({
-                    prefix: 'image:',
-                });
-                const apiKeyListResult = await IMGBED_KV.list({
-                    prefix: 'apikey_record:',
-                });
+                const [imageKeys, apiKeyKeys] = await Promise.all([
+                    listAllKvKeys(kv, 'image:'),
+                    listAllKvKeys<ApiKeyListMetadata>(kv, 'apikey_record:'),
+                ]);
+
                 let activeApiKeyCount = 0;
-                interface ApiKeyListMetadata {
-                    status?: 'active' | 'revoked';
+                const keysWithoutMetadata: string[] = [];
+
+                for (const key of apiKeyKeys) {
+                    if (
+                        key.metadata &&
+                        typeof key.metadata.status === 'string'
+                    ) {
+                        if (key.metadata.status === 'active') {
+                            activeApiKeyCount++;
+                        }
+                    } else {
+                        keysWithoutMetadata.push(key.name);
+                    }
                 }
-                for (const key of apiKeyListResult.keys) {
-                    const metadata = key.metadata as
-                        | ApiKeyListMetadata
-                        | undefined
-                        | null;
-                    if (metadata?.status === 'active') activeApiKeyCount++;
+
+                // Fallback for legacy API key records whose metadata was cleared on previous updates
+                if (keysWithoutMetadata.length > 0) {
+                    const legacyRecords = await batchGetKvJson<ApiKeyRecord>(
+                        kv,
+                        keysWithoutMetadata,
+                    );
+                    for (const item of legacyRecords) {
+                        if (item.value?.status === 'active') {
+                            activeApiKeyCount++;
+                        }
+                    }
                 }
+
                 return {
-                    totalImageCount: imageListResult.keys.length,
+                    totalImageCount: imageKeys.length,
                     activeApiKeyCount,
                 };
             } catch (e: any) {
@@ -106,53 +67,52 @@ export const admin = {
 
     listApiKeys: defineAction({
         handler: async (_, { locals }) => {
-            const user = locals.user;
-            if (!user)
-                throw new ActionError({
-                    code: 'UNAUTHORIZED',
-                    message: 'Unauthorized',
-                });
-            const { IMGBED_KV } = locals.runtime.env;
-            if (!IMGBED_KV)
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message:
-                        'Server configuration error: KV Namespace not found.',
-                });
+            const user = requireUser(locals);
+            const kv = requireKv(locals);
             try {
-                const listResult = await IMGBED_KV.list({
-                    prefix: 'apikey_record:',
-                });
-                const userApiKeys: Partial<ApiKeyRecord>[] = [];
-                for (const kvKey of listResult.keys) {
-                    const recordString = await (IMGBED_KV as any).get(
-                        kvKey.name,
-                        { type: 'text', consistency: 'strong' },
-                    );
-                    if (recordString) {
-                        try {
-                            const record = JSON.parse(
-                                recordString,
-                            ) as ApiKeyRecord;
-                            if (
-                                record.userId === user.userId &&
-                                record.status === 'active'
-                            ) {
-                                userApiKeys.push({
-                                    id: record.id,
-                                    name: record.name,
-                                    key: record.key,
-                                    createdAt: record.createdAt,
-                                    lastUsedAt: record.lastUsedAt,
-                                    permissions: record.permissions,
-                                });
-                            }
-                        } catch (parseError) {
-                            console.error(
-                                `Action listApiKeys: Failed to parse API key record ${kvKey.name}:`,
-                                parseError,
-                            );
+                const allKeys = await listAllKvKeys<ApiKeyListMetadata>(
+                    kv,
+                    'apikey_record:',
+                );
+                const candidateNames = allKeys
+                    .filter((k) => {
+                        if (!k.metadata) return true;
+                        if (
+                            k.metadata.status &&
+                            k.metadata.status !== 'active'
+                        ) {
+                            return false;
                         }
+                        if (
+                            k.metadata.userId &&
+                            k.metadata.userId !== user.userId
+                        ) {
+                            return false;
+                        }
+                        return true;
+                    })
+                    .map((k) => k.name);
+
+                const fetched = await batchGetKvJson<ApiKeyRecord>(
+                    kv,
+                    candidateNames,
+                );
+
+                const userApiKeys: Partial<ApiKeyRecord>[] = [];
+                for (const { value: record } of fetched) {
+                    if (
+                        record &&
+                        record.userId === user.userId &&
+                        record.status === 'active'
+                    ) {
+                        userApiKeys.push({
+                            id: record.id,
+                            name: record.name,
+                            key: record.key,
+                            createdAt: record.createdAt,
+                            lastUsedAt: record.lastUsedAt,
+                            permissions: record.permissions,
+                        });
                     }
                 }
                 return userApiKeys;
@@ -171,24 +131,8 @@ export const admin = {
             permissions: z.array(z.string()).optional(),
         }),
         handler: async (input, { locals }) => {
-            const user = locals.user;
-            if (!user)
-                throw new ActionError({
-                    code: 'UNAUTHORIZED',
-                    message: 'Unauthorized',
-                });
-            const { IMGBED_KV } = locals.runtime.env;
-            if (!IMGBED_KV)
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message:
-                        'Server configuration error: KV Namespace not found.',
-                });
-
-            // 定义一个不包含 '_' 的字符集用于生成 ID
-            const alphabet =
-                '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
-            const generateSecureId = customAlphabet(alphabet);
+            const user = requireUser(locals);
+            const kv = requireKv(locals);
 
             const keyName =
                 input.name?.trim() || `API Key ${generateSecureId(5)}`;
@@ -196,9 +140,9 @@ export const admin = {
             const keyId = generateSecureId(16);
             const publicIdPart = generateSecureId(12);
             const secretKeyPart = generateSecureId(32);
-            const keyPrefix = `imgbed_sk_${publicIdPart}`;
-            const fullApiKey = `${keyPrefix}_${secretKeyPart}`;
+            const fullApiKey = `imgbed_sk_${publicIdPart}_${secretKeyPart}`;
             const hashedFullApiKey = await simpleHash(fullApiKey);
+
             const newApiKeyRecord: ApiKeyRecord = {
                 id: keyId,
                 name: keyName,
@@ -209,8 +153,9 @@ export const admin = {
                 permissions,
                 status: 'active',
             };
+
             try {
-                await IMGBED_KV.put(
+                await kv.put(
                     `apikey_record:${keyId}`,
                     JSON.stringify(newApiKeyRecord),
                     {
@@ -220,10 +165,10 @@ export const admin = {
                         },
                     },
                 );
-                await IMGBED_KV.put(`apikey_public_id:${publicIdPart}`, keyId);
+                await kv.put(`apikey_public_id:${publicIdPart}`, keyId);
                 return {
                     message:
-                        'API Key generated successfully. Store it securely, it will not be shown again.',
+                        'API Key generated successfully. Store it securely.',
                     apiKey: fullApiKey,
                     record: {
                         id: newApiKeyRecord.id,
@@ -236,8 +181,8 @@ export const admin = {
                 };
             } catch (e: any) {
                 try {
-                    await IMGBED_KV.delete(`apikey_record:${keyId}`);
-                    await IMGBED_KV.delete(`apikey_public_id:${publicIdPart}`);
+                    await kv.delete(`apikey_record:${keyId}`);
+                    await kv.delete(`apikey_public_id:${publicIdPart}`);
                 } catch (cleanupError) {
                     console.error(
                         'Failed to cleanup API key artifacts after an error:',
@@ -253,37 +198,19 @@ export const admin = {
     }),
 
     revokeApiKey: defineAction({
-        input: z.object({ keyId: z.string() }),
+        input: z.object({ keyId: z.string().min(1, 'Missing keyId') }),
         handler: async ({ keyId }, { locals }) => {
-            const user = locals.user;
-            if (!user)
-                throw new ActionError({
-                    code: 'UNAUTHORIZED',
-                    message: 'Unauthorized',
-                });
-            const { IMGBED_KV } = locals.runtime.env;
-            if (!IMGBED_KV)
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message:
-                        'Server configuration error: KV Namespace not found.',
-                });
-            if (!keyId)
-                throw new ActionError({
-                    code: 'BAD_REQUEST',
-                    message: 'Missing keyId',
-                });
+            const user = requireUser(locals);
+            const kv = requireKv(locals);
             try {
                 const recordKey = `apikey_record:${keyId}`;
-                const recordString = await (IMGBED_KV as any).get(recordKey, {
-                    type: 'text',
-                    consistency: 'strong',
-                });
-                if (!recordString)
+                const recordString = await kv.get(recordKey, 'text');
+                if (!recordString) {
                     throw new ActionError({
                         code: 'NOT_FOUND',
                         message: 'API Key not found',
                     });
+                }
 
                 const record = JSON.parse(recordString) as ApiKeyRecord;
                 if (record.userId !== user.userId) {
@@ -292,22 +219,18 @@ export const admin = {
                         message: 'Forbidden',
                     });
                 }
+
                 const prefixParts = record.key.split('_');
-                let publicIdPartToDelete: string | null = null;
-                if (
+                const publicIdPartToDelete =
                     prefixParts.length === 4 &&
                     prefixParts[0] === 'imgbed' &&
                     prefixParts[1] === 'sk'
-                ) {
-                    publicIdPartToDelete = prefixParts[2];
-                }
+                        ? prefixParts[2]
+                        : null;
 
-                // 删除记录
-                await IMGBED_KV.delete(recordKey);
+                await kv.delete(recordKey);
                 if (publicIdPartToDelete) {
-                    await IMGBED_KV.delete(
-                        `apikey_public_id:${publicIdPartToDelete}`,
-                    );
+                    await kv.delete(`apikey_public_id:${publicIdPartToDelete}`);
                 }
 
                 return { message: 'API Key deleted successfully' };
@@ -320,53 +243,13 @@ export const admin = {
             }
         },
     }),
+
     getAppSettings: defineAction({
         handler: async (_, { locals }) => {
-            const user = locals.user;
-            if (!user)
-                throw new ActionError({
-                    code: 'UNAUTHORIZED',
-                    message: 'Unauthorized',
-                });
-            const { IMGBED_KV } = locals.runtime.env;
-            if (!IMGBED_KV)
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message:
-                        'Server configuration error: KV Namespace not found.',
-                });
+            requireUser(locals);
+            const kv = requireKv(locals);
             try {
-                let settings: AppSettings = {};
-                const settingsStr = await IMGBED_KV.get(APP_SETTINGS_KEY, {
-                    type: 'text',
-                    cacheTtl: 60,
-                });
-
-                if (settingsStr) {
-                    try {
-                        settings = JSON.parse(settingsStr);
-                    } catch (e) {
-                        console.error(
-                            `Failed to parse app settings from KV (${APP_SETTINGS_KEY}):`,
-                            e,
-                        );
-                        // Fallback to old keys if parsing new key fails or if it's empty
-                    }
-                }
-
-                // Ensure all AppSettings fields have default values if not present
-                const defaults: AppSettings = {
-                    defaultCopyFormat: 'markdown',
-                    customImagePrefix: '',
-                    enableHotlinkProtection: false,
-                    allowedDomains: [],
-                    siteDomain: '',
-                    convertToWebP: false,
-                    uploadMaxFileSizeMb: DEFAULT_MAX_FILE_SIZE_MB,
-                    uploadMaxFilesPerUpload: DEFAULT_MAX_FILES_PER_UPLOAD,
-                };
-
-                return { ...defaults, ...settings };
+                return await getAppSettings(kv);
             } catch (e: any) {
                 throw new ActionError({
                     code: 'INTERNAL_SERVER_ERROR',
@@ -390,172 +273,13 @@ export const admin = {
             })
             .partial(),
         handler: async (newSettingsToUpdate, { locals }) => {
-            const user = locals.user;
-            if (!user)
-                throw new ActionError({
-                    code: 'UNAUTHORIZED',
-                    message: 'Unauthorized',
-                });
-            const { IMGBED_KV } = locals.runtime.env;
-            if (!IMGBED_KV)
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message:
-                        'Server configuration error: KV Namespace not found.',
-                });
-
+            requireUser(locals);
+            const kv = requireKv(locals);
             try {
-                // 1. Get current settings
-                let currentSettings: AppSettings = {};
-                const settingsStr = await IMGBED_KV.get(APP_SETTINGS_KEY, {
-                    type: 'text',
-                    cacheTtl: 60,
-                });
-                if (settingsStr) {
-                    try {
-                        currentSettings = JSON.parse(settingsStr);
-                    } catch (e) {
-                        console.error(
-                            `Failed to parse current app settings from KV (${APP_SETTINGS_KEY}) for update:`,
-                            e,
-                        );
-                        // Proceed with an empty object, new settings will form the base
-                    }
-                }
-
-                // Ensure defaults for any missing fields in currentSettings before merging
-                const defaults: AppSettings = {
-                    defaultCopyFormat: 'markdown',
-                    customImagePrefix: '',
-                    enableHotlinkProtection: false,
-                    allowedDomains: [],
-                    siteDomain: '',
-                    convertToWebP: false,
-                    uploadMaxFileSizeMb: DEFAULT_MAX_FILE_SIZE_MB,
-                    uploadMaxFilesPerUpload: DEFAULT_MAX_FILES_PER_UPLOAD,
-                };
-                currentSettings = { ...defaults, ...currentSettings };
-
-                // 2. Merge with new settings
-                const updatedSettings: AppSettings = { ...currentSettings };
-
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'defaultCopyFormat',
-                    )
-                ) {
-                    updatedSettings.defaultCopyFormat =
-                        newSettingsToUpdate.defaultCopyFormat;
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'customImagePrefix',
-                    )
-                ) {
-                    updatedSettings.customImagePrefix = sanitizeImagePrefix(
-                        newSettingsToUpdate.customImagePrefix,
-                    );
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'enableHotlinkProtection',
-                    )
-                ) {
-                    updatedSettings.enableHotlinkProtection =
-                        newSettingsToUpdate.enableHotlinkProtection;
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'allowedDomains',
-                    )
-                ) {
-                    updatedSettings.allowedDomains = (
-                        newSettingsToUpdate.allowedDomains || []
-                    )
-                        .map((d) => String(d).trim())
-                        .filter((d) => d.length > 0);
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'siteDomain',
-                    )
-                ) {
-                    const newSiteDomain = (
-                        newSettingsToUpdate.siteDomain || ''
-                    ).trim();
-                    if (
-                        newSiteDomain === '' ||
-                        isValidHostname(newSiteDomain)
-                    ) {
-                        updatedSettings.siteDomain = newSiteDomain;
-                    } else {
-                        // Optionally, throw an error or log a warning if the site domain is invalid
-                        // For now, we'll just not update it if it's invalid and not empty.
-                        // If it's empty, it's fine.
-                        console.warn(
-                            `Invalid siteDomain provided: ${newSiteDomain}. Not updated.`,
-                        );
-                        // Or: throw new ActionError({ code: 'BAD_REQUEST', message: `Invalid site domain format: ${newSiteDomain}` });
-                        // Depending on desired strictness. Keeping it lenient for now.
-                    }
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'convertToWebP',
-                    )
-                ) {
-                    updatedSettings.convertToWebP =
-                        newSettingsToUpdate.convertToWebP;
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'uploadMaxFileSizeMb',
-                    )
-                ) {
-                    const val = Number(newSettingsToUpdate.uploadMaxFileSizeMb);
-                    updatedSettings.uploadMaxFileSizeMb =
-                        isNaN(val) || val < 1
-                            ? defaults.uploadMaxFileSizeMb
-                            : val;
-                }
-                if (
-                    Object.prototype.hasOwnProperty.call(
-                        newSettingsToUpdate,
-                        'uploadMaxFilesPerUpload',
-                    )
-                ) {
-                    const val = Number(
-                        newSettingsToUpdate.uploadMaxFilesPerUpload,
-                    );
-                    updatedSettings.uploadMaxFilesPerUpload =
-                        isNaN(val) || val < 1
-                            ? defaults.uploadMaxFilesPerUpload
-                            : val;
-                }
-
-                // 3. Save updated settings object
-                await IMGBED_KV.put(
-                    APP_SETTINGS_KEY,
-                    JSON.stringify(updatedSettings),
-                );
-
-                // 4. (Optional) Delete old individual keys after successful update to the new consolidated key.
-                // This is a good practice to clean up, but ensure the new system is stable first.
-                // For now, we will not delete them automatically to allow for rollback if needed.
-                // const oldKeysToDelete = Object.values(CONFIG_KEYS);
-                // for (const oldKey of oldKeysToDelete) {
-                //    try { await IMGBED_KV.delete(oldKey); } catch (delErr) { console.warn(`Failed to delete old config key ${oldKey}:`, delErr); }
-                // }
-
+                await updateAppSettings(kv, newSettingsToUpdate);
                 return { message: 'Settings updated successfully' };
             } catch (e: any) {
+                if (e instanceof ActionError) throw e;
                 throw new ActionError({
                     code: 'INTERNAL_SERVER_ERROR',
                     message: `Failed to update settings: ${e.message || e}`,

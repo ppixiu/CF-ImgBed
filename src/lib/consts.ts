@@ -10,6 +10,10 @@ export interface ImageMetadata {
     uploadPath?: string;
 }
 
+export interface UploadedImageResult extends ImageMetadata {
+    url: string;
+}
+
 // For API Key Records
 export interface ApiKeyRecord {
     id: string;
@@ -24,6 +28,11 @@ export interface ApiKeyRecord {
     status: 'active' | 'revoked';
 }
 
+export interface ApiKeyListMetadata {
+    status?: 'active' | 'revoked';
+    userId?: string;
+}
+
 export interface AppSettings {
     defaultCopyFormat?: string;
     customImagePrefix?: string;
@@ -34,6 +43,8 @@ export interface AppSettings {
     uploadMaxFileSizeMb?: number;
     uploadMaxFilesPerUpload?: number;
 }
+
+export type ResolvedAppSettings = Required<AppSettings>;
 
 export const CONFIG_KEYS: Record<keyof AppSettings, string> = {
     defaultCopyFormat: 'config:defaultCopyFormat',
@@ -48,8 +59,21 @@ export const CONFIG_KEYS: Record<keyof AppSettings, string> = {
 
 export const APP_SETTINGS_KEY = 'config:appSettings';
 
+export const DEFAULT_IMAGE_PREFIX = 'img';
 export const DEFAULT_MAX_FILE_SIZE_MB = 20;
 export const DEFAULT_MAX_FILES_PER_UPLOAD = 10;
+
+export const DEFAULT_APP_SETTINGS: ResolvedAppSettings = {
+    defaultCopyFormat: 'markdown',
+    customImagePrefix: DEFAULT_IMAGE_PREFIX,
+    enableHotlinkProtection: false,
+    allowedDomains: [],
+    siteDomain: '',
+    convertToWebP: false,
+    uploadMaxFileSizeMb: DEFAULT_MAX_FILE_SIZE_MB,
+    uploadMaxFilesPerUpload: DEFAULT_MAX_FILES_PER_UPLOAD,
+};
+
 export const ALLOWED_MIME_TYPES = [
     'image/jpeg',
     'image/png',
@@ -57,3 +81,13 @@ export const ALLOWED_MIME_TYPES = [
     'image/webp',
     // 'image/svg+xml', // SVGs can contain scripts; enable with caution and ensure sanitization if used.
 ];
+
+export const MIME_TYPE_TO_EXTENSION: Record<string, string> = {
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+    'image/svg+xml': '.svg',
+};
+
+export const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 days

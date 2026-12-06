@@ -298,29 +298,6 @@ const inactiveClass =
             }
         });
 
-        // Enhanced navigation hover effects (only on desktop)
-        if (window.innerWidth >= 768) {
-            document
-                .querySelectorAll(
-                    '#admin-sidebar nav a, #admin-sidebar nav button',
-                )
-                .forEach((item) => {
-                    item.addEventListener('mouseenter', () => {
-                        if (!item.classList.contains('bg-gradient-primary')) {
-                            (item as HTMLElement).style.transform =
-                                'translateX(4px)';
-                        }
-                    });
-
-                    item.addEventListener('mouseleave', () => {
-                        if (!item.classList.contains('bg-gradient-primary')) {
-                            (item as HTMLElement).style.transform =
-                                'translateX(0)';
-                        }
-                    });
-                });
-        }
-
         // Enhanced logout functionality with confirmation
         logoutButton?.addEventListener('click', async (e) => {
             e.preventDefault();

@@ -1,20 +1,13 @@
 import type { FunctionalComponent } from 'preact';
-import { useState, useEffect, useCallback, useMemo } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { actions } from 'astro:actions';
-import { escapeHtml } from '~/lib/utils';
-
-import AlertModal from '~/components/admin/AlertModal';
-import ConfirmModal from '~/components/admin/ConfirmModal';
-import PromptModal from '~/components/admin/PromptModal';
-
-// Define the structure for images
-interface ImageMetadata {
-    id: string;
-    fileName: string;
-    size: number;
-    uploadedAt: string;
-    r2Key: string;
-}
+import type { ImageMetadata } from '~/lib/consts';
+import { useAdminModals } from '~/hooks/useAdminModals';
+import AdminModalsHost from './AdminModalsHost';
+import BatchActionBar from './images/BatchActionBar';
+import DirectoryBreadcrumb from './images/DirectoryBreadcrumb';
+import DirectoryGrid from './images/DirectoryGrid';
+import ImageCard from './images/ImageCard';
 
 const ImageManager: FunctionalComponent = () => {
     const [images, setImages] = useState<ImageMetadata[]>([]);
@@ -28,130 +21,24 @@ const ImageManager: FunctionalComponent = () => {
     const [appSettings, setAppSettings] = useState<{
         customImagePrefix?: string;
     } | null>(null);
-    const imageAccessPrefix = appSettings?.customImagePrefix || 'img';
 
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [isProcessing, setIsProcessing] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-    // Modal states
-    const [alertModal, setAlertModal] = useState<{
-        isOpen: boolean;
-        title: string;
-        message: string;
-    }>({ isOpen: false, title: '', message: '' });
+    const modals = useAdminModals();
+    const { showAlert, showConfirm, showPrompt, alertModal } = modals;
 
-    const [confirmModal, setConfirmModal] = useState<{
-        isOpen: boolean;
-        title: string;
-        message: string;
-        onConfirm: () => void;
-        onCancel: () => void;
-    }>({
-        isOpen: false,
-        title: '',
-        message: '',
-        onConfirm: () => {},
-        onCancel: () => {},
-    });
-
-    const [promptModal, setPromptModal] = useState<{
-        isOpen: boolean;
-        title: string;
-        message: string;
-        initialValue: string;
-        inputPlaceholder?: string;
-        onConfirm: (value: string | null) => void;
-        onCancel: () => void;
-    }>({
-        isOpen: false,
-        title: '',
-        message: '',
-        initialValue: '',
-        inputPlaceholder: '输入目录名称...',
-        onConfirm: () => {},
-        onCancel: () => {},
-    });
-
-    const showAlert = useCallback((title: string, message: string) => {
-        setAlertModal({ isOpen: true, title, message });
-    }, []);
-
-    const closeAlertModal = useCallback(() => {
-        setAlertModal((s) => ({ ...s, isOpen: false }));
-    }, []);
-
-    const showConfirm = useCallback(
-        (title: string, message: string): Promise<boolean> => {
-            return new Promise((resolve) => {
-                const handleConfirm = () => {
-                    setConfirmModal((prev) => ({ ...prev, isOpen: false }));
-                    resolve(true);
-                };
-                const handleCancel = () => {
-                    setConfirmModal((prev) => ({ ...prev, isOpen: false }));
-                    resolve(false);
-                };
-                setConfirmModal({
-                    isOpen: true,
-                    title,
-                    message,
-                    onConfirm: handleConfirm,
-                    onCancel: handleCancel,
-                });
-            });
-        },
-        [],
-    );
-
-    const showPrompt = useCallback(
-        (
-            title: string,
-            message: string,
-            initialValue: string = '',
-        ): Promise<string | null> => {
-            return new Promise((resolve) => {
-                setPromptModal({
-                    isOpen: true,
-                    title,
-                    message,
-                    initialValue,
-                    inputPlaceholder: '输入目录名称...',
-                    onConfirm: (value: string | null) => {
-                        setPromptModal((s) => ({ ...s, isOpen: false }));
-                        resolve(value);
-                    },
-                    onCancel: () => {
-                        setPromptModal((s) => ({ ...s, isOpen: false }));
-                        resolve(null);
-                    },
-                });
-            });
-        },
-        [],
-    );
-
-    // Utility function to format bytes
-    const formatBytes = (bytes: number): string => {
-        if (bytes === 0) return '0 Bytes';
-        const k = 1024;
-        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-    };
-
-    // Fetch app settings
     const fetchAppSettings = useCallback(async () => {
         try {
             const result = await actions.admin.getAppSettings({});
             if (result.error) throw result.error;
             setAppSettings(result.data ?? { customImagePrefix: 'img' });
-        } catch (e) {
+        } catch {
             setAppSettings({ customImagePrefix: 'img' });
         }
     }, []);
 
-    // Fetch directory contents
     const fetchDirectoryContents = useCallback(
         async (directoryPath: string = '') => {
             setIsLoading(true);
@@ -185,7 +72,6 @@ const ImageManager: FunctionalComponent = () => {
         [showAlert],
     );
 
-    // Initialize app settings and directory contents
     useEffect(() => {
         const initialize = async () => {
             await fetchAppSettings();
@@ -194,7 +80,6 @@ const ImageManager: FunctionalComponent = () => {
         initialize();
     }, [fetchAppSettings, fetchDirectoryContents]);
 
-    // Selection handling
     const selectedImageIds = useMemo(
         () =>
             images
@@ -204,55 +89,43 @@ const ImageManager: FunctionalComponent = () => {
     );
 
     const hasSelectedImages = selectedImageIds.length > 0;
-    const totalSelectedCount = selectedItems.size;
-    const allCurrentlySelected = useMemo(() => {
-        const allImageIds = images.map((img) => img.id);
-        return (
-            allImageIds.length > 0 &&
-            allImageIds.every((id) => selectedItems.has(id))
-        );
-    }, [images, selectedItems]);
+    const allCurrentlySelected = useMemo(
+        () =>
+            images.length > 0 &&
+            images.every((img) => selectedItems.has(img.id)),
+        [images, selectedItems],
+    );
 
     const handleSelectAllChange = useCallback(
-        (e: Event) => {
-            const checked = (e.target as HTMLInputElement).checked;
-            const allImageIds = images.map((img) => img.id);
-
-            if (checked) {
-                setSelectedItems(new Set(allImageIds));
-            } else {
-                setSelectedItems(new Set());
-            }
+        (checked: boolean) => {
+            setSelectedItems(
+                checked ? new Set(images.map((img) => img.id)) : new Set(),
+            );
         },
         [images],
     );
 
-    const handleItemCheckboxChange = useCallback(
-        (
-            itemId: string,
-            _itemType: 'image' | 'directory',
-            checked: boolean,
-        ) => {
+    const handleToggleSelect = useCallback(
+        (imageId: string, checked: boolean) => {
             setSelectedItems((prev) => {
-                const newSelected = new Set(prev);
+                const next = new Set(prev);
                 if (checked) {
-                    newSelected.add(itemId);
+                    next.add(imageId);
                 } else {
-                    newSelected.delete(itemId);
+                    next.delete(imageId);
                 }
-                return newSelected;
+                return next;
             });
         },
         [],
     );
 
-    // Delete items
     const deleteItems = useCallback(
         async (imageIds: string[], isSingle: boolean) => {
             if (imageIds.length === 0) return;
 
             const confirmMessage = isSingle
-                ? `确定要删除这张图片吗？此操作不可撤销。`
+                ? '确定要删除这张图片吗？此操作不可撤销。'
                 : `确定要删除 ${imageIds.length} 张选中的图片吗？此操作不可撤销。`;
 
             const confirmed = await showConfirm('确认删除', confirmMessage);
@@ -266,7 +139,6 @@ const ImageManager: FunctionalComponent = () => {
                 if (result.error) {
                     throw new Error(result.error.message);
                 }
-
                 showAlert('删除成功', result.data?.message || '图片已成功删除');
                 fetchDirectoryContents(currentDirectoryPath);
                 setSelectedItems(new Set());
@@ -280,17 +152,18 @@ const ImageManager: FunctionalComponent = () => {
         [showConfirm, showAlert, fetchDirectoryContents, currentDirectoryPath],
     );
 
-    // Move items
     const promptForDirectoryAndMove = useCallback(
-        async (imageIds: string[], _isSingle: boolean) => {
+        async (imageIds: string[]) => {
             if (imageIds.length === 0) return;
 
             const directoryPath = await showPrompt(
                 '移动图片',
-                `请输入目标目录路径 (留空表示根目录):`,
-                currentDirectoryPath,
+                '请输入目标目录路径 (留空表示根目录):',
+                {
+                    initialValue: currentDirectoryPath,
+                    placeholder: '输入目录名称...',
+                },
             );
-
             if (directoryPath === null) return;
 
             setIsProcessing(true);
@@ -299,11 +172,9 @@ const ImageManager: FunctionalComponent = () => {
                     imageIds,
                     targetDirectory: directoryPath.trim(),
                 });
-
                 if (result.error) {
                     throw new Error(result.error.message);
                 }
-
                 showAlert('移动成功', result.data?.message || '图片已成功移动');
                 fetchDirectoryContents(currentDirectoryPath);
                 setSelectedItems(new Set());
@@ -317,7 +188,6 @@ const ImageManager: FunctionalComponent = () => {
         [showPrompt, showAlert, fetchDirectoryContents, currentDirectoryPath],
     );
 
-    // Render content
     let content;
     if (
         errorMessage &&
@@ -337,9 +207,7 @@ const ImageManager: FunctionalComponent = () => {
                 <h3 className="text-lg font-medium text-error mb-2">
                     加载失败
                 </h3>
-                <p className="text-text-secondary">
-                    {escapeHtml(errorMessage)}
-                </p>
+                <p className="text-text-secondary">{errorMessage}</p>
                 <button
                     className="btn-enhanced mt-4 px-4 py-2 bg-error/10 text-error border border-error/20 hover:bg-error/20"
                     onClick={() => window.location.reload()}
@@ -357,7 +225,7 @@ const ImageManager: FunctionalComponent = () => {
                 <p className="text-text-secondary">
                     正在加载{' '}
                     <span className="font-medium text-text">
-                        {escapeHtml(currentDirectoryPath || '根目录')}
+                        {currentDirectoryPath || '根目录'}
                     </span>{' '}
                     中的内容...
                 </p>
@@ -394,82 +262,12 @@ const ImageManager: FunctionalComponent = () => {
     } else {
         content = (
             <div className="space-y-6">
-                {/* Header with Breadcrumb */}
-                <div className="card-enhanced p-6">
-                    <div className="flex items-center justify-between mb-4">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center">
-                                <span className="material-symbols-outlined text-primary">
-                                    folder_open
-                                </span>
-                            </div>
-                            <div>
-                                <h3 className="text-lg font-bold text-text">
-                                    当前目录
-                                </h3>
-                                <p className="text-text-secondary text-sm">
-                                    浏览和管理图片文件
-                                </p>
-                            </div>
-                        </div>
-                        {typeof currentDirectoryTotalSize === 'number' && (
-                            <div className="flex items-center gap-2 text-sm text-text-secondary">
-                                <span className="material-symbols-outlined text-xs">
-                                    data_usage
-                                </span>
-                                <span>
-                                    总大小：
-                                    {formatBytes(currentDirectoryTotalSize)}
-                                </span>
-                            </div>
-                        )}
-                    </div>
+                <DirectoryBreadcrumb
+                    currentPath={currentDirectoryPath}
+                    totalSize={currentDirectoryTotalSize}
+                    onNavigate={fetchDirectoryContents}
+                />
 
-                    {/* Breadcrumb */}
-                    <div className="flex items-center space-x-2 flex-wrap text-sm">
-                        <span className="material-symbols-outlined text-primary text-base">
-                            folder
-                        </span>
-                        <button
-                            className="text-primary hover:text-primary-dark transition-colors font-medium"
-                            onClick={(e) => {
-                                e.preventDefault();
-                                fetchDirectoryContents('');
-                            }}
-                        >
-                            根目录
-                        </button>
-                        {currentDirectoryPath
-                            .split('/')
-                            .filter((p) => p)
-                            .map((segment, index, arr) => (
-                                <>
-                                    <span className="text-text-muted">/</span>
-                                    {index === arr.length - 1 ? (
-                                        <span className="text-text font-medium px-2 py-1 bg-primary/10 rounded-lg">
-                                            {escapeHtml(segment)}
-                                        </span>
-                                    ) : (
-                                        <button
-                                            className="text-primary hover:text-primary-dark transition-colors font-medium"
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                fetchDirectoryContents(
-                                                    arr
-                                                        .slice(0, index + 1)
-                                                        .join('/'),
-                                                );
-                                            }}
-                                        >
-                                            {escapeHtml(segment)}
-                                        </button>
-                                    )}
-                                </>
-                            ))}
-                    </div>
-                </div>
-
-                {/* Loading overlay for existing content */}
                 {(isLoading || isProcessing) &&
                     (images.length > 0 || directories.length > 0) && (
                         <div className="card-enhanced p-4 bg-primary/5 border-primary/20">
@@ -484,9 +282,7 @@ const ImageManager: FunctionalComponent = () => {
                         </div>
                     )}
 
-                {/* Content Grid */}
                 <div className="space-y-4">
-                    {/* Empty state for subdirectory */}
                     {images.length === 0 &&
                         directories.length === 0 &&
                         currentDirectoryPath !== '' &&
@@ -503,57 +299,12 @@ const ImageManager: FunctionalComponent = () => {
                             </div>
                         )}
 
-                    {/* Directories */}
-                    {directories.length > 0 && (
-                        <div className="card-enhanced p-6">
-                            <div className="flex items-center gap-3 mb-4">
-                                <div className="w-8 h-8 bg-warning/10 rounded-lg flex items-center justify-center">
-                                    <span className="material-symbols-outlined text-warning text-sm">
-                                        folder
-                                    </span>
-                                </div>
-                                <h4 className="font-medium text-text">
-                                    文件夹
-                                </h4>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                {directories.map((dirName, index) => (
-                                    <div
-                                        key={dirName}
-                                        className="group p-4 border border-border-light rounded-xl hover:border-primary/20 hover:bg-primary/5 transition-all duration-200 cursor-pointer animate-fade-in"
-                                        style={{
-                                            animationDelay: `${index * 50}ms`,
-                                        }}
-                                        onClick={() => {
-                                            fetchDirectoryContents(
-                                                currentDirectoryPath
-                                                    ? `${currentDirectoryPath}/${dirName}`
-                                                    : dirName,
-                                            );
-                                        }}
-                                    >
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 bg-warning/10 rounded-xl flex items-center justify-center group-hover:scale-110 transition-transform duration-200">
-                                                <span className="material-symbols-outlined text-warning">
-                                                    folder
-                                                </span>
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-sm font-medium text-text truncate">
-                                                    {escapeHtml(dirName)}
-                                                </div>
-                                                <div className="text-xs text-text-secondary">
-                                                    文件夹
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
+                    <DirectoryGrid
+                        directories={directories}
+                        currentPath={currentDirectoryPath}
+                        onOpenDirectory={fetchDirectoryContents}
+                    />
 
-                    {/* Images */}
                     {images.length > 0 && (
                         <div className="card-enhanced p-6">
                             <div className="flex items-center gap-3 mb-4">
@@ -570,212 +321,43 @@ const ImageManager: FunctionalComponent = () => {
                                 </span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                {images.map((image, index) => {
-                                    const ext = image.fileName.includes('.')
-                                        ? `.${image.fileName.split('.').pop()}`
-                                        : '';
-                                    const url = `/${imageAccessPrefix}/${image.id}${ext}`;
-                                    return (
-                                        <div
-                                            key={image.id}
-                                            className="group card-enhanced p-4 hover:shadow-lg transition-all duration-200 animate-fade-in"
-                                            style={{
-                                                animationDelay: `${(directories.length + index) * 50}ms`,
-                                            }}
-                                        >
-                                            {/* Checkbox */}
-                                            <div className="flex items-center justify-between mb-3">
-                                                <input
-                                                    type="checkbox"
-                                                    className="w-4 h-4 text-primary bg-background border-2 border-border rounded focus:ring-primary/20 focus:ring-2"
-                                                    checked={selectedItems.has(
-                                                        image.id,
-                                                    )}
-                                                    onChange={(e) =>
-                                                        handleItemCheckboxChange(
-                                                            image.id,
-                                                            'image',
-                                                            (
-                                                                e.target as HTMLInputElement
-                                                            ).checked,
-                                                        )
-                                                    }
-                                                />
-                                                <div className="flex items-center gap-1">
-                                                    <span className="text-xs text-text-secondary">
-                                                        {formatBytes(
-                                                            image.size,
-                                                        )}
-                                                    </span>
-                                                </div>
-                                            </div>
-
-                                            {/* Image Preview */}
-                                            <div className="aspect-square rounded-xl overflow-hidden bg-surface border border-border-light mb-3">
-                                                <img
-                                                    src={escapeHtml(url)}
-                                                    alt={escapeHtml(
-                                                        image.fileName,
-                                                    )}
-                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                                    loading="lazy"
-                                                />
-                                            </div>
-
-                                            {/* Image Info */}
-                                            <div className="space-y-2">
-                                                <div
-                                                    className="text-sm font-medium text-text truncate"
-                                                    title={escapeHtml(
-                                                        image.fileName,
-                                                    )}
-                                                >
-                                                    {escapeHtml(image.fileName)}
-                                                </div>
-                                                <div className="text-xs text-text-secondary">
-                                                    {new Date(
-                                                        image.uploadedAt,
-                                                    ).toLocaleDateString(
-                                                        'zh-CN',
-                                                    )}
-                                                </div>
-                                                <div className="flex items-center gap-1">
-                                                    <span
-                                                        className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-medium bg-surface border border-border-light text-text-secondary truncate"
-                                                        title={escapeHtml(
-                                                            image.id,
-                                                        )}
-                                                    >
-                                                        {escapeHtml(
-                                                            image.id.substring(
-                                                                0,
-                                                                8,
-                                                            ),
-                                                        )}
-                                                        ...
-                                                    </span>
-                                                </div>
-                                            </div>
-
-                                            {/* Actions */}
-                                            <div className="mt-4 flex items-center gap-2">
-                                                <button
-                                                    className="btn-enhanced btn-ghost-enhanced flex-1 p-2 rounded-lg inline-flex items-center justify-center gap-1.5 text-sm hover:scale-105 transition-all duration-200"
-                                                    onClick={() =>
-                                                        window.open(
-                                                            url,
-                                                            '_blank',
-                                                        )
-                                                    }
-                                                    title="查看图片"
-                                                >
-                                                    <span className="material-symbols-outlined text-sm">
-                                                        visibility
-                                                    </span>
-                                                </button>
-                                                <button
-                                                    className="btn-enhanced btn-ghost-enhanced flex-1 p-2 rounded-lg inline-flex items-center justify-center gap-1.5 text-sm hover:scale-105 transition-all duration-200"
-                                                    onClick={() =>
-                                                        promptForDirectoryAndMove(
-                                                            [image.id],
-                                                            true,
-                                                        )
-                                                    }
-                                                    title="移动图片"
-                                                >
-                                                    <span className="material-symbols-outlined text-sm">
-                                                        drive_file_move
-                                                    </span>
-                                                </button>
-                                                <button
-                                                    className="btn-enhanced btn-error-enhanced flex-1 p-2 rounded-lg inline-flex items-center justify-center gap-1.5 text-sm hover:scale-105 transition-all duration-200"
-                                                    onClick={() =>
-                                                        deleteItems(
-                                                            [image.id],
-                                                            true,
-                                                        )
-                                                    }
-                                                    title="删除图片"
-                                                >
-                                                    <span className="material-symbols-outlined text-sm">
-                                                        delete
-                                                    </span>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
+                                {images.map((image, index) => (
+                                    <ImageCard
+                                        key={image.id}
+                                        image={image}
+                                        customImagePrefix={
+                                            appSettings?.customImagePrefix
+                                        }
+                                        isSelected={selectedItems.has(image.id)}
+                                        animationDelayMs={
+                                            (directories.length + index) * 50
+                                        }
+                                        onToggleSelect={handleToggleSelect}
+                                        onMove={(id) =>
+                                            promptForDirectoryAndMove([id])
+                                        }
+                                        onDelete={(id) =>
+                                            deleteItems([id], true)
+                                        }
+                                    />
+                                ))}
                             </div>
                         </div>
                     )}
 
-                    {/* Batch Operations */}
                     {(images.length > 0 || directories.length > 0) && (
-                        <div className="card-enhanced p-6">
-                            <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-3">
-                                    <div className="w-8 h-8 bg-primary/10 rounded-lg flex items-center justify-center">
-                                        <span className="material-symbols-outlined text-primary text-sm">
-                                            checklist
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <div className="text-sm font-medium text-text">
-                                            批量操作
-                                        </div>
-                                        <div className="text-xs text-text-secondary">
-                                            已选中{' '}
-                                            <span className="font-medium text-text">
-                                                {totalSelectedCount}
-                                            </span>{' '}
-                                            项
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                    <input
-                                        type="checkbox"
-                                        className="w-4 h-4 text-primary bg-background border-2 border-border rounded focus:ring-primary/20 focus:ring-2"
-                                        onChange={handleSelectAllChange}
-                                        checked={allCurrentlySelected}
-                                        title={
-                                            allCurrentlySelected
-                                                ? '取消全选'
-                                                : '全选'
-                                        }
-                                    />
-                                    <button
-                                        className="btn-enhanced btn-ghost-enhanced px-4 py-2 rounded-lg inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                                        disabled={!hasSelectedImages}
-                                        onClick={() =>
-                                            promptForDirectoryAndMove(
-                                                selectedImageIds,
-                                                false,
-                                            )
-                                        }
-                                        title="批量移动选中的图片"
-                                    >
-                                        <span className="material-symbols-outlined text-sm">
-                                            drive_file_move
-                                        </span>
-                                        <span>批量移动</span>
-                                    </button>
-                                    <button
-                                        className="btn-enhanced btn-error-enhanced px-4 py-2 rounded-lg inline-flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                                        disabled={!hasSelectedImages}
-                                        onClick={() =>
-                                            deleteItems(selectedImageIds, false)
-                                        }
-                                        title="批量删除选中的图片"
-                                    >
-                                        <span className="material-symbols-outlined text-sm">
-                                            delete
-                                        </span>
-                                        <span>批量删除</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
+                        <BatchActionBar
+                            totalSelectedCount={selectedItems.size}
+                            hasSelectedImages={hasSelectedImages}
+                            allSelected={allCurrentlySelected}
+                            onSelectAllChange={handleSelectAllChange}
+                            onBatchMove={() =>
+                                promptForDirectoryAndMove(selectedImageIds)
+                            }
+                            onBatchDelete={() =>
+                                deleteItems(selectedImageIds, false)
+                            }
+                        />
                     )}
                 </div>
             </div>
@@ -785,28 +367,7 @@ const ImageManager: FunctionalComponent = () => {
     return (
         <>
             {content}
-            <AlertModal
-                isOpen={alertModal.isOpen}
-                title={alertModal.title}
-                message={alertModal.message}
-                onClose={closeAlertModal}
-            />
-            <ConfirmModal
-                isOpen={confirmModal.isOpen}
-                title={confirmModal.title}
-                message={confirmModal.message}
-                onConfirm={confirmModal.onConfirm}
-                onCancel={confirmModal.onCancel}
-            />
-            <PromptModal
-                isOpen={promptModal.isOpen}
-                title={promptModal.title}
-                message={promptModal.message}
-                initialValue={promptModal.initialValue}
-                inputPlaceholder={promptModal.inputPlaceholder}
-                onConfirm={promptModal.onConfirm}
-                onCancel={promptModal.onCancel}
-            />
+            <AdminModalsHost modals={modals} />
         </>
     );
 };

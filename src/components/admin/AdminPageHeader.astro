@@ -1,0 +1,20 @@
+---
+interface Props {
+    title: string;
+    description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<header class="mb-8 animate-slide-in-up">
+    <div class="flex items-center justify-between flex-wrap gap-4">
+        <div>
+            <h1 class="text-fluid-xl font-bold text-text mb-2">{title}</h1>
+            <p class="text-text-secondary">{description}</p>
+        </div>
+        <div class="flex items-center gap-3">
+            <slot />
+        </div>
+    </div>
+</header>

@@ -1,6 +1,14 @@
 import { defineAction, ActionError } from 'astro:actions';
 import { z } from 'astro:schema';
 import { nanoid } from 'nanoid';
+import { SESSION_DURATION_SECONDS } from '~/lib/consts';
+import {
+    clearSessionCookie,
+    getSessionCookieName,
+    requireKv,
+    setSessionCookie,
+    timingSafeEqualString,
+} from '~/services/auth';
 
 export const user = {
     login: defineAction({
@@ -15,15 +23,9 @@ export const user = {
         }),
         handler: async ({ username, password }, context) => {
             const { locals, cookies, request } = context;
-            const { AUTH_USERNAME, AUTH_PASSWORD, IMGBED_KV } =
-                locals.runtime.env;
+            const { AUTH_USERNAME, AUTH_PASSWORD } = locals.runtime.env;
+            const kv = requireKv(locals);
 
-            if (!IMGBED_KV) {
-                throw new ActionError({
-                    code: 'INTERNAL_SERVER_ERROR',
-                    message: 'Server setup issue: KV namespace not available.',
-                });
-            }
             if (!AUTH_USERNAME || !AUTH_PASSWORD) {
                 throw new ActionError({
                     code: 'INTERNAL_SERVER_ERROR',
@@ -31,7 +33,13 @@ export const user = {
                         'Server setup issue: Authentication credentials not configured.',
                 });
             }
-            if (username !== AUTH_USERNAME || password !== AUTH_PASSWORD) {
+
+            const [usernameValid, passwordValid] = await Promise.all([
+                timingSafeEqualString(username, AUTH_USERNAME),
+                timingSafeEqualString(password, AUTH_PASSWORD),
+            ]);
+
+            if (!usernameValid || !passwordValid) {
                 throw new ActionError({
                     code: 'UNAUTHORIZED',
                     message: 'Invalid username or password.',
@@ -40,30 +48,22 @@ export const user = {
 
             const sessionId = nanoid(32);
             const sessionData = { userId: 'admin_user_01', username };
-            const sessionDurationSeconds = 7 * 24 * 60 * 60; // 7 days
 
             try {
-                await IMGBED_KV.put(
+                await kv.put(
                     `session:${sessionId}`,
                     JSON.stringify(sessionData),
-                    { expirationTtl: sessionDurationSeconds },
+                    { expirationTtl: SESSION_DURATION_SECONDS },
                 );
-                const isSecureContext =
-                    new URL(request.url).protocol === 'https:';
-                const cookieName = isSecureContext ? '__Secure-sid' : 'sid';
-                cookies.set(cookieName, sessionId, {
-                    path: '/',
-                    httpOnly: true,
-                    secure: isSecureContext,
-                    sameSite: 'lax',
-                    maxAge: sessionDurationSeconds,
-                }); // Correctly close the cookies.set() call with a semicolon.
+                setSessionCookie(
+                    cookies,
+                    sessionId,
+                    new URL(request.url),
+                    SESSION_DURATION_SECONDS,
+                );
 
-                // Action indicates success and where to redirect.
-                // The page calling the action will handle the redirect.
                 return { success: true, redirectTo: '/admin' };
             } catch (e: any) {
-                // Restore the catch block content
                 console.error('Error creating session or storing in KV:', e);
                 throw new ActionError({
                     code: 'INTERNAL_SERVER_ERROR',
@@ -77,8 +77,8 @@ export const user = {
         accept: 'json',
         handler: async (_, { locals, cookies, request }) => {
             const { IMGBED_KV } = locals.runtime.env;
-            const isSecureContext = new URL(request.url).protocol === 'https:';
-            const cookieName = isSecureContext ? '__Secure-sid' : 'sid';
+            const requestUrl = new URL(request.url);
+            const cookieName = getSessionCookieName(requestUrl);
             const sessionId = cookies.get(cookieName)?.value;
 
             if (sessionId && IMGBED_KV) {
@@ -92,18 +92,7 @@ export const user = {
                 }
             }
 
-            // More aggressive cookie clearing
-            cookies.set(cookieName, '', {
-                // Set to empty value
-                path: '/',
-                httpOnly: true,
-                secure: isSecureContext,
-                sameSite: 'lax',
-                expires: new Date(0), // Set to a past date (epoch)
-            });
-            // cookies.delete() should also work, but this is more explicit for some browsers/setups.
-            // cookies.delete(cookieName, { path: '/', httpOnly: true, secure: isSecureContext, sameSite: 'lax' });
-
+            clearSessionCookie(cookies, requestUrl);
             return { success: true, redirectTo: '/login' };
         },
     }),

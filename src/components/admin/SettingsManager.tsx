@@ -1,16 +1,19 @@
 import type { FunctionalComponent } from 'preact';
-import { useState, useEffect, useCallback } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import { actions } from 'astro:actions';
 
-import AlertModal from '~/components/admin/AlertModal';
 import CustomSelect from '~/components/admin/CustomSelect';
+import { useAdminModals } from '~/hooks/useAdminModals';
 import {
-    DEFAULT_MAX_FILE_SIZE_MB,
+    DEFAULT_APP_SETTINGS,
     DEFAULT_MAX_FILES_PER_UPLOAD,
+    DEFAULT_MAX_FILE_SIZE_MB,
     type AppSettings,
 } from '~/lib/consts';
+import AdminModalsHost from './AdminModalsHost';
+import SettingSectionCard from './settings/SettingSectionCard';
 
-const copyFormats = [
+const COPY_FORMATS = [
     { value: 'url', label: 'URL (直接链接)' },
     { value: 'markdown', label: 'Markdown' },
     { value: 'html', label: 'HTML (<img> 标签)' },
@@ -19,33 +22,16 @@ const copyFormats = [
 
 const SettingsManager: FunctionalComponent = () => {
     const [settings, setSettings] = useState<AppSettings>({
+        ...DEFAULT_APP_SETTINGS,
         defaultCopyFormat: 'url',
-        customImagePrefix: 'img',
-        enableHotlinkProtection: false,
-        allowedDomains: [],
-        siteDomain: '',
-        convertToWebP: false,
-        uploadMaxFileSizeMb: DEFAULT_MAX_FILE_SIZE_MB,
-        uploadMaxFilesPerUpload: DEFAULT_MAX_FILES_PER_UPLOAD,
     });
     const [initialSiteDomain, setInitialSiteDomain] = useState('');
+    const [allowedDomainsText, setAllowedDomainsText] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
 
-    // AlertModal state
-    const [alertModal, setAlertModal] = useState<{
-        isOpen: boolean;
-        title: string;
-        message: string;
-    }>({ isOpen: false, title: '', message: '' });
-
-    const showAlert = useCallback((title: string, message: string) => {
-        setAlertModal({ isOpen: true, title, message });
-    }, []);
-
-    const closeAlertModal = useCallback(() => {
-        setAlertModal((s) => ({ ...s, isOpen: false }));
-    }, []);
+    const modals = useAdminModals();
+    const { showAlert } = modals;
 
     const fetchSettings = useCallback(async () => {
         setIsLoading(true);
@@ -57,6 +43,9 @@ const SettingsManager: FunctionalComponent = () => {
             if (result.data) {
                 setSettings(result.data);
                 setInitialSiteDomain(result.data.siteDomain || '');
+                setAllowedDomainsText(
+                    (result.data.allowedDomains || []).join('\n'),
+                );
             }
         } catch (error: any) {
             showAlert('加载失败', `无法加载设置: ${error.message}`);
@@ -77,26 +66,12 @@ const SettingsManager: FunctionalComponent = () => {
         const name = target.name;
 
         if (name === 'allowedDomains') {
-            const value = (target as HTMLTextAreaElement).value;
-            setSettings((prevSettings) => ({
-                ...prevSettings,
-                allowedDomains: value
-                    .split('\n')
-                    .map((d) => d.trim())
-                    .filter((d) => d.length > 0),
-            }));
+            setAllowedDomainsText((target as HTMLTextAreaElement).value);
         } else if (target.type === 'checkbox') {
-            const value = (target as HTMLInputElement).checked;
-            setSettings((prevSettings) => ({
-                ...prevSettings,
-                [name]: value,
-            }));
+            const checked = (target as HTMLInputElement).checked;
+            setSettings((prev) => ({ ...prev, [name]: checked }));
         } else {
-            const value = target.value;
-            setSettings((prevSettings) => ({
-                ...prevSettings,
-                [name]: value,
-            }));
+            setSettings((prev) => ({ ...prev, [name]: target.value }));
         }
     };
 
@@ -104,15 +79,22 @@ const SettingsManager: FunctionalComponent = () => {
         e.preventDefault();
         setIsSaving(true);
 
+        const parsedAllowedDomains = allowedDomainsText
+            .split('\n')
+            .map((d) => d.trim())
+            .filter((d) => d.length > 0);
+
         const settingsToSave: AppSettings = {
             ...settings,
             customImagePrefix: settings.customImagePrefix?.trim() || '',
             siteDomain: settings.siteDomain?.trim() || '',
-            // settings.allowedDomains should already be string[] due to handleInputChange
-            allowedDomains: settings.allowedDomains || [],
-            uploadMaxFileSizeMb: Number(settings.uploadMaxFileSizeMb) || 20,
+            allowedDomains: parsedAllowedDomains,
+            uploadMaxFileSizeMb:
+                Number(settings.uploadMaxFileSizeMb) ||
+                DEFAULT_MAX_FILE_SIZE_MB,
             uploadMaxFilesPerUpload:
-                Number(settings.uploadMaxFilesPerUpload) || 10,
+                Number(settings.uploadMaxFilesPerUpload) ||
+                DEFAULT_MAX_FILES_PER_UPLOAD,
         };
 
         try {
@@ -122,11 +104,9 @@ const SettingsManager: FunctionalComponent = () => {
                 throw new Error(result.error.message);
             }
             showAlert('保存成功', result.data?.message || '设置已成功保存！');
-            // Update initialSiteDomain if siteDomain was changed
             if (settingsToSave.siteDomain !== undefined) {
                 setInitialSiteDomain(settingsToSave.siteDomain);
             }
-            // Update localStorage for defaultCopyFormat
             if (settingsToSave.defaultCopyFormat) {
                 localStorage.setItem(
                     'defaultCopyFormat',
@@ -163,24 +143,12 @@ const SettingsManager: FunctionalComponent = () => {
     return (
         <>
             <form onSubmit={handleSubmit} className="space-y-8">
-                <div className="card-enhanced p-8 animate-scale-in">
-                    <div className="flex items-center gap-3 mb-8">
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center">
-                            <span className="material-symbols-outlined text-primary text-xl">
-                                upload_file
-                            </span>
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-bold text-text">
-                                上传与链接设置
-                            </h2>
-                            <p className="text-sm text-text-secondary">
-                                配置文件上传和访问链接的相关参数
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <SettingSectionCard
+                    icon="upload_file"
+                    title="上传与链接设置"
+                    description="配置文件上传和访问链接的相关参数"
+                >
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
                         {/* 默认复制格式 */}
                         <div className="space-y-3">
                             <label
@@ -193,7 +161,7 @@ const SettingsManager: FunctionalComponent = () => {
                                 默认复制格式
                             </label>
                             <CustomSelect
-                                options={copyFormats}
+                                options={COPY_FORMATS}
                                 value={settings.defaultCopyFormat || ''}
                                 onChange={(value) =>
                                     setSettings((prev) => ({
@@ -226,7 +194,10 @@ const SettingsManager: FunctionalComponent = () => {
                                 type="number"
                                 id="upload-max-file-size-mb"
                                 name="uploadMaxFileSizeMb"
-                                value={settings.uploadMaxFileSizeMb ?? 20}
+                                value={
+                                    settings.uploadMaxFileSizeMb ??
+                                    DEFAULT_MAX_FILE_SIZE_MB
+                                }
                                 onInput={handleInputChange}
                                 min="1"
                                 max="100"
@@ -256,7 +227,10 @@ const SettingsManager: FunctionalComponent = () => {
                                 type="number"
                                 id="upload-max-files-per-upload"
                                 name="uploadMaxFilesPerUpload"
-                                value={settings.uploadMaxFilesPerUpload ?? 10}
+                                value={
+                                    settings.uploadMaxFilesPerUpload ??
+                                    DEFAULT_MAX_FILES_PER_UPLOAD
+                                }
                                 onInput={handleInputChange}
                                 min="1"
                                 max="50"
@@ -373,28 +347,14 @@ const SettingsManager: FunctionalComponent = () => {
                             </div>
                         </div>
                     </div>
-                </div>
+                </SettingSectionCard>
 
-                <div
-                    className="card-enhanced p-8 animate-scale-in"
-                    style={{ animationDelay: '0.1s' }}
+                <SettingSectionCard
+                    icon="security"
+                    title="安全设置"
+                    description="配置图片访问安全和防盗链保护功能"
+                    animationDelay="0.1s"
                 >
-                    <div className="flex items-center gap-3 mb-8">
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center">
-                            <span className="material-symbols-outlined text-primary text-xl">
-                                security
-                            </span>
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-bold text-text">
-                                安全设置
-                            </h2>
-                            <p className="text-sm text-text-secondary">
-                                配置图片访问安全和防盗链保护功能
-                            </p>
-                        </div>
-                    </div>
-
                     <div className="space-y-8">
                         {/* 防盗链开关 */}
                         <div className="p-4 rounded-xl border border-border-light bg-gradient-subtle">
@@ -432,7 +392,11 @@ const SettingsManager: FunctionalComponent = () => {
 
                         {/* 允许的域名 */}
                         <div
-                            className={`transition-all duration-300 ${settings.enableHotlinkProtection ? 'opacity-100 max-h-none' : 'opacity-50 max-h-0 overflow-hidden'}`}
+                            className={`transition-all duration-300 ${
+                                settings.enableHotlinkProtection
+                                    ? 'opacity-100 max-h-none'
+                                    : 'opacity-50 max-h-0 overflow-hidden'
+                            }`}
                         >
                             <div className="space-y-3">
                                 <label
@@ -447,12 +411,8 @@ const SettingsManager: FunctionalComponent = () => {
                                 <textarea
                                     id="allowed-domains"
                                     name="allowedDomains"
-                                    value={
-                                        settings.allowedDomains
-                                            ? settings.allowedDomains.join('\n')
-                                            : ''
-                                    }
-                                    onChange={handleInputChange}
+                                    value={allowedDomainsText}
+                                    onInput={handleInputChange}
                                     className="input-enhanced w-full h-24 resize-none font-mono"
                                     placeholder="每行一个域名，例如：&#10;example.com&#10;your-blog.com"
                                     disabled={!settings.enableHotlinkProtection}
@@ -466,28 +426,14 @@ const SettingsManager: FunctionalComponent = () => {
                             </div>
                         </div>
                     </div>
-                </div>
+                </SettingSectionCard>
 
-                <div
-                    className="card-enhanced p-8 animate-scale-in"
-                    style={{ animationDelay: '0.2s' }}
+                <SettingSectionCard
+                    icon="manage_accounts"
+                    title="账户设置"
+                    description="管理登录凭据和访问权限配置"
+                    animationDelay="0.2s"
                 >
-                    <div className="flex items-center gap-3 mb-8">
-                        <div className="w-12 h-12 bg-primary/10 rounded-2xl flex items-center justify-center">
-                            <span className="material-symbols-outlined text-primary text-xl">
-                                manage_accounts
-                            </span>
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-bold text-text">
-                                账户设置
-                            </h2>
-                            <p className="text-sm text-text-secondary">
-                                管理登录凭据和访问权限配置
-                            </p>
-                        </div>
-                    </div>
-
                     <div className="card-enhanced p-6 border-primary/20 bg-primary/5">
                         <div className="flex items-start gap-3">
                             <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -523,7 +469,7 @@ const SettingsManager: FunctionalComponent = () => {
                             </div>
                         </div>
                     </div>
-                </div>
+                </SettingSectionCard>
 
                 <div
                     className="mt-8 flex justify-end animate-slide-in-up"
@@ -551,12 +497,7 @@ const SettingsManager: FunctionalComponent = () => {
                 </div>
             </form>
 
-            <AlertModal
-                isOpen={alertModal.isOpen}
-                title={alertModal.title}
-                message={alertModal.message}
-                onClose={closeAlertModal}
-            />
+            <AdminModalsHost modals={modals} />
         </>
     );
 };

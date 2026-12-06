@@ -1,9 +1,5 @@
 @import "tailwindcss";
 
-@plugin "daisyui" {
-    themes: light --default, cupcake;
-}
-
 @theme {
     /* === 现代化配色方案 === */
     /* 主背景色 - 温暖的白色 */
@@ -232,10 +228,12 @@ select.input-enhanced option {
 
 .animate-fade-in {
     animation: fadeIn 0.3s ease;
+    animation-fill-mode: both;
 }
 
 .animate-scale-in {
     animation: scaleIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    animation-fill-mode: both;
 }
 
 /* 响应式字体大小 */
@@ -317,14 +315,24 @@ select.input-enhanced option {
 dialog.modal {
     position: fixed;
     inset: 0;
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 1rem;
     border: none;
     background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
     color: inherit;
     z-index: 1000;
+}
+
+dialog.modal::backdrop {
+    background: transparent;
 }
 
 /* 隐藏状态：完全不显示 */
@@ -346,6 +354,12 @@ dialog.modal .card-enhanced {
     overflow: auto;
     background: var(--color-surface);
     margin: auto;
+}
+
+/* 弹窗内卡片不需要悬浮位移效果 */
+dialog.modal .card-enhanced:hover {
+    transform: none;
+    box-shadow: var(--shadow-md);
 }
 
 /* 防止背景滚动 */
@@ -385,6 +399,19 @@ body:has(dialog.modal[open]) {
 
 .btn-error-enhanced:hover {
     background: oklch(55% 0.2 20);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-lg);
+}
+
+.btn-warning-enhanced {
+    background: var(--color-warning);
+    color: white;
+    border: none;
+    box-shadow: var(--shadow-md);
+}
+
+.btn-warning-enhanced:hover {
+    background: oklch(68% 0.16 60);
     transform: translateY(-1px);
     box-shadow: var(--shadow-lg);
 }

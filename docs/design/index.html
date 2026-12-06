@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CF-ImgBed — 界面重设计交互原型 (Design System Demo)</title>
+  <style>
+    :root {
+      --bg-canvas: #f7f7f5;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f0f0ed;
+      --bg-hover: #eaeae6;
+      --text-primary: #141413;
+      --text-secondary: #5c5c58;
+      --text-muted: #8c8c86;
+      --border-hairline: #e4e4e0;
+      --border-strong: #cfcfc8;
+      --accent: #e85d1a;
+      --accent-hover: #cf4e10;
+      --accent-subtle: rgba(232, 93, 26, 0.09);
+      --accent-border: rgba(232, 93, 26, 0.28);
+      --success: #16a34a;
+      --success-subtle: rgba(22, 163, 74, 0.1);
+      --danger: #dc2626;
+      --danger-subtle: rgba(220, 38, 38, 0.1);
+      --shadow-xs: 0 1px 2px rgba(20, 20, 19, 0.04);
+      --shadow-sm: 0 2px 8px rgba(20, 20, 19, 0.05), 0 1px 2px rgba(20, 20, 19, 0.04);
+      --shadow-float: 0 12px 32px rgba(20, 20, 19, 0.12), 0 2px 6px rgba(20, 20, 19, 0.06);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --grid-dot: rgba(20, 20, 19, 0.06);
+    }
+
+    html[data-theme="dark"] {
+      --bg-canvas: #0b0b0d;
+      --bg-surface: #131316;
+      --bg-subtle: #1b1b20;
+      --bg-hover: #232329;
+      --text-primary: #f2f2f0;
+      --text-secondary: #a1a19a;
+      --text-muted: #6c6c66;
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent: #f46b27;
+      --accent-hover: #ff7e3d;
+      --accent-subtle: rgba(244, 107, 39, 0.14);
+      --accent-border: rgba(244, 107, 39, 0.35);
+      --success: #22c55e;
+      --success-subtle: rgba(34, 197, 94, 0.14);
+      --danger: #ef4444;
+      --danger-subtle: rgba(239, 68, 68, 0.14);
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.35);
+      --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.65);
+      --grid-dot: rgba(255, 255, 255, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-canvas);
+      background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--text-primary);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    .mono { font-family: var(--font-mono); }
+    .hidden { display: none !important; }
+
+    /* 原型预览工具条（仅用于此设计 Demo 切换视图） */
+    .proto-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 20px;
+      background: color-mix(in srgb, var(--bg-surface) 86%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 13px;
+    }
+    .proto-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .proto-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-subtle);
+    }
+    .proto-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+    .proto-tab {
+      border: none;
+      background: transparent;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .proto-tab:hover { color: var(--text-primary); }
+    .proto-tab.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-xs);
+    }
+
+    /* 通用基础组件 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13.5px;
+      font-weight: 500;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow-xs);
+    }
+    .btn:hover { background: var(--bg-subtle); border-color: var(--border-strong); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover { background: var(--bg-subtle); color: var(--text-primary); }
+    .btn-danger {
+      color: var(--danger);
+      border-color: transparent;
+      background: var(--danger-subtle);
+      box-shadow: none;
+    }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12.5px; }
+
+    .surface-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+    .input-field {
+      width: 100%;
+      padding: 8px 12px;
+      font-size: 13.5px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input-field:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-subtle);
+      background: var(--bg-surface);
+    }
+
+    /* 前台 Upload Studio 样式 */
+    .studio-shell { max-width: 1040px; margin: 0 auto; padding: 28px 24px 64px; }
+    .studio-nav {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 36px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: -0.02em; }
+    .brand-mark {
+      width: 30px; height: 30px; border-radius: 8px;
+      background: var(--accent); color: #fff;
+      display: grid; place-items: center; font-weight: 800; font-size: 14px;
+    }
+    .studio-hero {
+      display: flex; align-items: flex-end; justify-content: space-between;
+      gap: 24px; margin-bottom: 24px; flex-wrap: wrap;
+    }
+    .studio-hero h1 { font-size: clamp(24px, 3vw, 32px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
+    .studio-hero p { color: var(--text-secondary); font-size: 14px; margin-top: 6px; max-width: 520px; }
+    .spec-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 12px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+    }
+    .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+
+    .dropzone {
+      position: relative;
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent-subtle) 45%, var(--bg-surface));
+    }
+    .dropzone-icon {
+      width: 48px; height: 48px; margin: 0 auto 14px;
+      border-radius: 12px; background: var(--bg-subtle); border: 1px solid var(--border-hairline);
+      display: grid; place-items: center; color: var(--accent);
+    }
+    .dropzone-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 12px 16px;
+      background: var(--bg-subtle); border-top: 1px solid var(--border-hairline);
+      border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+      flex-wrap: wrap;
+    }
+
+    /* 上传队列与链接格式输出 */
+    .queue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 20px; }
+    .queue-item {
+      border: 1px solid var(--border-hairline); border-radius: var(--radius-md);
+      background: var(--bg-surface); overflow: hidden;
+    }
+    .queue-thumb { height: 126px; background: var(--bg-subtle); position: relative; overflow: hidden; }
+    .queue-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .queue-actions {
+      position: absolute; top: 8px; right: 8px; display: flex; gap: 4px;
+    }
+    .icon-btn {
+      width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-hairline);
+      background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+      backdrop-filter: blur(6px); display: grid; place-items: center; cursor: pointer;
+    }
+    .icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .result-box { margin-top: 20px; padding: 16px; }
+    .format-tabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--border-hairline); padding-bottom: 10px; }
+    .code-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; background: var(--bg-canvas); border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm); font-size: 12.5px; margin-top: 8px;
+    }
+
+    /* 后台工作台布局 */
+    .admin-layout { display: grid; grid-template-columns: 232px 1fr; min-height: calc(100vh - 49px); }
+    .admin-sidebar {
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border-hairline);
+      padding: 18px 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .nav-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: 8px 10px 4px; font-weight: 600; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: var(--radius-sm);
+      font-size: 13.5px; font-weight: 500; color: var(--text-secondary);
+      border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; width: 100%;
+    }
+    .nav-item:hover { background: var(--bg-subtle); color: var(--text-primary); }
+    .nav-item.active {
+      background: var(--accent-subtle);
+      color: var(--accent);
+      border-color: var(--accent-border);
+      font-weight: 600;
+    }
+    .admin-main { padding: 28px 32px 80px; max-width: 1200px; width: 100%; margin: 0 auto; }
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+    .page-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .page-head p { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+
+    /* 统计条与网格 */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .kpi-card { padding: 18px; }
+    .kpi-title { font-size: 12.5px; color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; }
+    .kpi-val { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; margin: 8px 0 4px; }
+    .kpi-sub { font-size: 12px; color: var(--text-muted); }
+
+    /* 图库目录与图片卡 */
+    .dir-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 20px; }
+    .dir-card {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      background: var(--bg-surface); border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md); cursor: pointer; transition: all 0.15s;
+    }
+    .dir-card:hover { border-color: var(--accent); background: var(--bg-subtle); }
+    .img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+    .img-card {
+      position: relative; background: var(--bg-surface);
+      border: 1px solid var(--border-hairline); border-radius: var(--radius-md);
+      overflow: hidden; transition: all 0.18s ease;
+    }
+    .img-card:hover { border-color: var(--border-strong); transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+    .img-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-subtle); }
+    .img-thumb { height: 156px; background: var(--bg-subtle); position: relative; overflow: hidden; cursor: pointer; }
+    .img-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.3s; }
+    .img-card:hover .img-thumb img { transform: scale(1.03); }
+    .img-overlay {
+      position: absolute; inset: 0; padding: 8px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, transparent 40%, rgba(0,0,0,0.55) 100%);
+      opacity: 0; transition: opacity 0.15s; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .img-card:hover .img-overlay, .img-card.selected .img-overlay { opacity: 1; }
+    .img-meta { padding: 10px 12px; }
+    .img-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .img-sub { font-size: 11.5px; color: var(--text-muted); display: flex; justify-content: space-between; margin-top: 3px; }
+
+    /* 悬浮批量操作栏 */
+    .batch-bar {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      z-index: 90; display: flex; align-items: center; gap: 14px;
+      padding: 10px 16px; border-radius: 999px;
+      background: var(--text-primary); color: var(--bg-surface);
+      box-shadow: var(--shadow-float); font-size: 13px;
+    }
+    .batch-bar .btn { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.18); color: #fff; }
+    .batch-bar .btn:hover { background: rgba(255,255,255,0.22); }
+    .batch-bar .btn-danger { background: var(--danger); border-color: var(--danger); }
+
+    /* 表格、开关与登录 */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; padding: 11px 16px; font-size: 12px; color: var(--text-secondary); font-weight: 600; border-bottom: 1px solid var(--border-hairline); background: var(--bg-subtle); }
+    td { padding: 12px 16px; border-bottom: 1px solid var(--border-hairline); }
+    .switch { position: relative; width: 38px; height: 22px; display: inline-block; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; border-radius: 999px; background: var(--border-strong);
+      cursor: pointer; transition: 0.2s;
+    }
+    .slider::before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
+      border-radius: 50%; background: #fff; transition: 0.2s;
+    }
+    .switch input:checked + .slider { background: var(--accent); }
+    .switch input:checked + .slider::before { transform: translateX(16px); }
+
+    .login-wrap { min-height: calc(100vh - 50px); display: grid; place-items: center; padding: 24px; }
+    .login-card { width: 100%; max-width: 390px; padding: 28px; }
+
+    @media (max-width: 820px) {
+      .admin-layout { grid-template-columns: 1fr; }
+      .admin-sidebar { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--border-hairline); padding: 10px; }
+      .nav-label { display: none; }
+      .nav-item { width: auto; white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 顶部原型切换栏（Demo 演示用） -->
+  <div class="proto-bar">
+    <div class="proto-badge">
+      <span class="proto-dot"></span>
+      <span>CF-ImgBed · Precision Studio 视觉原型</span>
+    </div>
+    <div class="proto-tabs" role="tablist">
+      <button class="proto-tab active" data-view="upload">前台上传</button>
+      <button class="proto-tab" data-view="admin-images">图片管理</button>
+      <button class="proto-tab" data-view="admin-dashboard">仪表盘</button>
+      <button class="proto-tab" data-view="admin-apikeys">API Keys</button>
+      <button class="proto-tab" data-view="admin-settings">系统设置</button>
+      <button class="proto-tab" data-view="login">登录页</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button id="themeToggle" class="btn btn-sm" title="切换浅色 / 暗房深色模式">
+        <span id="themeIcon">◐</span>
+        <span id="themeLabel">暗房模式</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 视图 1：前台 Upload Studio -->
+  <section id="view-upload" class="view-section">
+    <div class="studio-shell">
+      <header class="studio-nav">
+        <div class="brand">
+          <div class="brand-mark">CF</div>
+          <span>ImgBed</span>
+          <span class="pill mono" style="font-size:11px;padding:2px 8px;">R2 Edge</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="btn btn-ghost btn-sm" onclick="switchView('admin-images')">后台管理 →</button>
+          <button class="btn btn-sm" onclick="switchView('login')">管理员登录</button>
+        </div>
+      </header>
+
+      <div class="studio-hero">
+        <div>
+          <h1>即刻上传，全球边缘分发。</h1>
+          <p>支持拖拽、粘贴（Ctrl+V）与浏览器内裁切压缩，基于 Cloudflare R2 + KV 构建的轻量精密图床。</p>
+        </div>
+        <div class="spec-pills">
+          <span class="pill"><span class="pill-dot"></span>自动 WebP 优化</span>
+          <span class="pill mono">Max 10MB</span>
+          <span class="pill">防盗链保护</span>
+        </div>
+      </div>
+
+      <div class="surface-card" style="overflow:hidden;">
+        <div id="demoDropzone" class="dropzone">
+          <div class="dropzone-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div style="font-weight:600;font-size:15px;">拖拽图片到此处，或 <span style="color:var(--accent);text-decoration:underline;">点击选择文件</span></div>
+          <div style="font-size:13px;color:var(--text-muted);margin-top:6px;">
+            支持 PNG / JPG / WebP / GIF · 直接按 <kbd class="mono" style="padding:1px 6px;border:1px solid var(--border-hairline);border-radius:4px;background:var(--bg-subtle);">Ctrl+V</kbd> 粘贴剪贴板图片
+          </div>
+        </div>
+        <div class="dropzone-toolbar">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:12.5px;color:var(--text-secondary);">目标目录：</span>
+            <input class="input-field mono" style="width:190px;padding:5px 10px;font-size:12.5px;" value="blog/2026" placeholder="根目录留空" />
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" checked style="accent-color:var(--accent);" /> 转为 WebP
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" id="simulateSelectBtn">+ 模拟选图</button>
+            <button class="btn btn-primary btn-sm" id="simulateUploadBtn">开始上传 (2)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 待上传队列预览 -->
+      <div id="uploadQueue" class="queue-grid"></div>
+
+      <!-- 上传结果与多格式链接面板 -->
+      <div id="uploadResults" class="surface-card result-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <div style="font-size:13.5px;font-weight:600;">最近上传结果 · 一键复制外链</div>
+          <button class="btn btn-sm" onclick="copyAllLinks()">复制全部</button>
+        </div>
+        <div class="format-tabs" id="formatTabs">
+          <button class="proto-tab active" data-fmt="url">URL</button>
+          <button class="proto-tab" data-fmt="markdown">Markdown</button>
+          <button class="proto-tab" data-fmt="html">HTML</button>
+          <button class="proto-tab" data-fmt="bbcode">BBCode</button>
+        </div>
+        <div id="resultRows"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 视图 2：后台工作台（包含 仪表盘 / 图片管理 / API Keys / 系统设置） -->
+  <section id="view-admin" class="view-section hidden">
+    <div class="admin-layout">
+      <aside class="admin-sidebar">
+        <div class="brand" style="padding:4px 10px 14px;border-bottom:1px solid var(--border-hairline);margin-bottom:6px;">
+          <div class="brand-mark">CF</div>
+          <div>
+            <div style="font-size:14px;line-height:1.2;">ImgBed</div>
+            <div style="font-size:11px;color:var(--text-muted);font-weight:400;">Console · R2</div>
+          </div>
+        </div>
+        <div class="nav-label">工作区</div>
+        <button class="nav-item" data-admin="admin-dashboard" onclick="switchView('admin-dashboard')">◫ 仪表盘总览</button>
+        <button class="nav-item active" data-admin="admin-images" onclick="switchView('admin-images')">▤ 图片与目录</button>
+        <div class="nav-label">配置与安全</div>
+        <button class="nav-item" data-admin="admin-apikeys" onclick="switchView('admin-apikeys')">⌘ API Keys</button>
+        <button class="nav-item" data-admin="admin-settings" onclick="switchView('admin-settings')">⚙ 系统设置</button>
+        <div style="margin-top:auto;padding-top:16px;border-top:1px solid var(--border-hairline);display:flex;flex-direction:column;gap:4px;">
+          <button class="nav-item" onclick="switchView('upload')">↗ 返回前台上传</button>
+          <button class="nav-item" style="color:var(--danger);" onclick="switchView('login')">⎋ 退出登录</button>
+        </div>
+      </aside>
+
+      <main class="admin-main">
+        <!-- 子视图：仪表盘 -->
+        <div id="sub-admin-dashboard" class="admin-sub hidden">
+          <div class="page-head">
+            <div>
+              <h2>仪表盘总览</h2>
+              <p>实时查看 R2 存储状态、接口密钥与最近上传活动</p>
+            </div>
+            <span class="pill"><span class="pill-dot"></span>Cloudflare Edge 正常</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="surface-card kpi-card">
+              <div class="kpi-title"><span>总图片资产</span><span class="mono" style="color:var(--accent);">R2</span></div>
+              <div class="kpi-val mono">1,284</div>
+              <div class="kpi-sub">较上周 +46 张 · 占用 318.4 MB</div>
+            </div>
+            <div class="surface-card kpi-card">
+              <div class="kpi-title"><span>活跃 API Keys</span><span class="mono">AUTH</span></div>
+              <div class="kpi-val mono">3</div>
+              <div class="kpi-sub">全部处于可用状态 · PicGo / CLI</div>
+            </div>
+            <div class="surface-card kpi-card">
+              <div class="kpi-title"><span>WebP 压缩率</span><span class="mono" style="color:var(--success);">-62%</span></div>
+              <div class="kpi-val mono">89.4%</div>
+              <div class="kpi-sub">已开启自动格式转换与哈希去重</div>
+            </div>
+          </div>
+          <div class="surface-card" style="padding:20px;">
+            <div style="font-weight:600;font-size:14px;margin-bottom:14px;">快速入口</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+              <button class="btn" style="justify-content:flex-start;padding:12px;" onclick="switchView('admin-images')">▤ 浏览图片目录</button>
+              <button class="btn" style="justify-content:flex-start;padding:12px;" onclick="switchView('upload')">↑ 前往上传图片</button>
+              <button class="btn" style="justify-content:flex-start;padding:12px;" onclick="switchView('admin-apikeys')">⌘ 管理 API Keys</button>
+              <button class="btn" style="justify-content:flex-start;padding:12px;" onclick="switchView('admin-settings')">⚙ 防盗链与前缀</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 子视图：图片管理 -->
+        <div id="sub-admin-images" class="admin-sub">
+          <div class="page-head">
+            <div>
+              <h2>图片与目录管理</h2>
+              <p class="mono" style="font-size:12.5px;">/ img / <span id="crumbCurrent">blog</span> · 共 6 项 · 14.8 MB</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="imgSearch" class="input-field" style="width:190px;padding:6px 10px;font-size:13px;" placeholder="筛选文件名..." />
+              <button class="btn btn-sm" onclick="toggleSelectAll()">全选本页</button>
+              <button class="btn btn-primary btn-sm" onclick="switchView('upload')">+ 上传图片</button>
+            </div>
+          </div>
+          <div class="dir-grid" id="dirGrid"></div>
+          <div class="img-grid" id="imgGrid"></div>
+        </div>
+
+        <!-- 子视图：API Keys -->
+        <div id="sub-admin-apikeys" class="admin-sub hidden">
+          <div class="page-head">
+            <div>
+              <h2>API Keys 管理</h2>
+              <p>为 PicGo、Typora、ShareX 或 CI 脚本签发上传凭据</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="showToast('已模拟生成新 API Key: cfimg_live_9f8a...')">+ 生成新 Key</button>
+          </div>
+          <div class="surface-card table-wrap">
+            <table>
+              <thead>
+                <tr><th>名称</th><th>Key 前缀</th><th>创建时间</th><th>状态</th><th style="text-align:right;">操作</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style="font-weight:500;">MacBook PicGo</td>
+                  <td class="mono" style="color:var(--text-secondary);">cfimg_live_83a1••••</td>
+                  <td class="mono" style="font-size:12.5px;color:var(--text-muted);">2026-11-12</td>
+                  <td><span class="pill" style="border-color:transparent;background:var(--success-subtle);color:var(--success);">启用中</span></td>
+                  <td style="text-align:right;"><button class="btn btn-danger btn-sm" onclick="showToast('已模拟撤销密钥')">撤销</button></td>
+                </tr>
+                <tr>
+                  <td style="font-weight:500;">Blog CI Publisher</td>
+                  <td class="mono" style="color:var(--text-secondary);">cfimg_live_4c09••••</td>
+                  <td class="mono" style="font-size:12.5px;color:var(--text-muted);">2026-10-03</td>
+                  <td><span class="pill" style="border-color:transparent;background:var(--success-subtle);color:var(--success);">启用中</span></td>
+                  <td style="text-align:right;"><button class="btn btn-danger btn-sm" onclick="showToast('已模拟撤销密钥')">撤销</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 子视图：系统设置 -->
+        <div id="sub-admin-settings" class="admin-sub hidden">
+          <div class="page-head">
+            <div>
+              <h2>系统设置</h2>
+              <p>配置上传约束、图片处理策略、路径前缀与防盗链白名单</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="showToast('设置已保存（原型演示）')">保存更改</button>
+          </div>
+          <div style="display:grid;gap:14px;">
+            <div class="surface-card" style="padding:20px;display:grid;gap:16px;">
+              <div style="font-weight:600;font-size:14px;">上传与图像处理</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <div>
+                  <div style="font-size:13.5px;font-weight:500;">自动转换为 WebP 格式</div>
+                  <div style="font-size:12.5px;color:var(--text-muted);">在浏览器端压缩并转为 WebP，显著节省 R2 流量与存储</div>
+                </div>
+                <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div>
+                  <label style="font-size:12.5px;color:var(--text-secondary);display:block;margin-bottom:5px;">单文件最大限制 (MB)</label>
+                  <input class="input-field mono" type="number" value="10" />
+                </div>
+                <div>
+                  <label style="font-size:12.5px;color:var(--text-secondary);display:block;margin-bottom:5px;">默认复制格式</label>
+                  <select class="input-field"><option>Markdown</option><option>URL</option><option>HTML</option><option>BBCode</option></select>
+                </div>
+              </div>
+            </div>
+            <div class="surface-card" style="padding:20px;display:grid;gap:14px;">
+              <div style="font-weight:600;font-size:14px;">域名与防盗链保护</div>
+              <div>
+                <label style="font-size:12.5px;color:var(--text-secondary);display:block;margin-bottom:5px;">自定义访问前缀</label>
+                <input class="input-field mono" value="img" />
+              </div>
+              <div>
+                <label style="font-size:12.5px;color:var(--text-secondary);display:block;margin-bottom:5px;">允许的 Referer 域名（每行一个）</label>
+                <textarea class="input-field mono" rows="3">blog.example.com
+notes.example.org</textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- 视图 3：管理员登录页 -->
+  <section id="view-login" class="view-section hidden">
+    <div class="login-wrap">
+      <div class="surface-card login-card">
+        <div class="brand" style="margin-bottom:18px;">
+          <div class="brand-mark">CF</div>
+          <span>ImgBed Console</span>
+        </div>
+        <h2 style="font-size:20px;font-weight:700;letter-spacing:-0.02em;">管理员登录</h2>
+        <p style="font-size:13px;color:var(--text-secondary);margin:4px 0 20px;">输入凭据以管理您的 Cloudflare R2 图床资产</p>
+        <div style="display:grid;gap:14px;">
+          <div>
+            <label style="font-size:12.5px;color:var(--text-secondary);display:block;margin-bottom:5px;">用户名</label>
+            <input class="input-field" value="admin" />
+          </div>
+          <div>
+            <label style="font-size:12.5px;color:var(--text-secondary);display:block;margin-bottom:5px;">密码</label>
+            <input class="input-field" type="password" value="••••••••••••" />
+          </div>
+          <button class="btn btn-primary" style="width:100%;margin-top:4px;" onclick="switchView('admin-images')">登录控制台</button>
+          <button class="btn btn-ghost btn-sm" style="width:100%;" onclick="switchView('upload')">← 返回前台上传</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 批量操作悬浮条 + Lightbox + Toast -->
+  <div id="batchBar" class="batch-bar hidden">
+    <span>已选择 <strong id="selectedCount" class="mono">0</strong> 项</span>
+    <button class="btn btn-sm" onclick="showToast('已模拟移动到目标目录')">移动</button>
+    <button class="btn btn-danger btn-sm" onclick="deleteSelected()">删除</button>
+    <button class="btn btn-sm" onclick="clearSelection()">取消</button>
+  </div>
+  <div id="toast" style="position:fixed;top:64px;right:20px;z-index:120;padding:10px 14px;border-radius:8px;background:var(--text-primary);color:var(--bg-surface);font-size:13px;box-shadow:var(--shadow-float);opacity:0;pointer-events:none;transition:opacity 0.2s;"></div>
+
+  <script>
+    const svgThumb = (label, c1, c2) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="480" height="320" fill="url(#g)"/><circle cx="380" cy="70" r="90" fill="rgba(255,255,255,0.14)"/><text x="28" y="280" fill="rgba(255,255,255,0.9)" font-family="monospace" font-size="18" font-weight="600">${label}</text></svg>`)}`;
+
+    let queueFiles = [
+      { id: 1, name: 'architecture-diagram.png', size: '420 KB', url: 'https://img.example.com/blog/2026/arch.webp', thumb: svgThumb('ARCH · 1920x1080', '#e85d1a', '#1f2937') },
+      { id: 2, name: 'hero-banner-v2.jpg', size: '680 KB', url: 'https://img.example.com/blog/2026/hero.webp', thumb: svgThumb('HERO · 2560x1440', '#0f766e', '#111827') }
+    ];
+    let currentFmt = 'url';
+    let galleryDirs = [
+      { name: '2026-notes', count: 24 },
+      { name: 'avatars', count: 8 },
+      { name: 'screenshots', count: 42 }
+    ];
+    let galleryImages = [
+      { id: 'img1', name: 'cf-workers-flow.webp', size: '184 KB', dim: '1600×900', url: 'https://img.example.com/img/cf-workers-flow.webp', thumb: svgThumb('WORKERS EDGE', '#ea580c', '#292524') },
+      { id: 'img2', name: 'darkroom-ui.webp', size: '246 KB', dim: '1920×1080', url: 'https://img.example.com/img/darkroom-ui.webp', thumb: svgThumb('DARKROOM UI', '#334155', '#0f172a') },
+      { id: 'img3', name: 'r2-bucket-metrics.png', size: '312 KB', dim: '1440×900', url: 'https://img.example.com/img/r2-bucket-metrics.png', thumb: svgThumb('R2 STORAGE', '#0284c7', '#1e293b') },
+      { id: 'img4', name: 'typora-paste-04.webp', size: '92 KB', dim: '1200×800', url: 'https://img.example.com/img/typora-paste-04.webp', thumb: svgThumb('TYPORA PASTE', '#059669', '#064e3b') },
+      { id: 'img5', name: 'cover-minimal.webp', size: '128 KB', dim: '1600×1000', url: 'https://img.example.com/img/cover-minimal.webp', thumb: svgThumb('MINIMAL COVER', '#7c2d12', '#1c1917') },
+      { id: 'img6', name: 'logo-spec-grid.svg', size: '18 KB', dim: '800×800', url: 'https://img.example.com/img/logo-spec-grid.svg', thumb: svgThumb('SPEC GRID', '#4f46e5', '#1e1b4b') }
+    ];
+    const selectedIds = new Set();
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.opacity = '1';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => (t.style.opacity = '0'), 2200);
+    }
+
+    function switchView(view) {
+      document.querySelectorAll('.proto-tab').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+      const isAdmin = view.startsWith('admin-');
+      document.getElementById('view-upload').classList.toggle('hidden', view !== 'upload');
+      document.getElementById('view-login').classList.toggle('hidden', view !== 'login');
+      document.getElementById('view-admin').classList.toggle('hidden', !isAdmin);
+      if (isAdmin) {
+        document.querySelectorAll('.admin-sub').forEach(el => el.classList.add('hidden'));
+        const sub = document.getElementById('sub-' + view);
+        if (sub) sub.classList.remove('hidden');
+        document.querySelectorAll('.nav-item[data-admin]').forEach(n => n.classList.toggle('active', n.dataset.admin === view));
+      }
+      if (view !== 'admin-images') clearSelection();
+    }
+
+    document.querySelectorAll('.proto-tab[data-view]').forEach(btn => {
+      btn.addEventListener('click', () => switchView(btn.dataset.view));
+    });
+
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      const html = document.documentElement;
+      const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
+      html.dataset.theme = next;
+      document.getElementById('themeLabel').textContent = next === 'dark' ? '浅色工作室' : '暗房模式';
+    });
+
+    function formatLink(url, name, fmt) {
+      if (fmt === 'markdown') return `![${name}](${url})`;
+      if (fmt === 'html') return `<img src="${url}" alt="${name}" />`;
+      if (fmt === 'bbcode') return `[img]${url}[/img]`;
+      return url;
+    }
+
+    function renderUploader() {
+      document.getElementById('simulateUploadBtn').textContent = `开始上传 (${queueFiles.length})`;
+      document.getElementById('uploadQueue').innerHTML = queueFiles.map(f => `
+        <div class="queue-item">
+          <div class="queue-thumb">
+            <img src="${f.thumb}" alt="${f.name}" />
+            <div class="queue-actions">
+              <button class="icon-btn" title="裁切编辑" onclick="showToast('已打开图片裁切器：${f.name}')">✂</button>
+              <button class="icon-btn" title="移除" onclick="removeQueue(${f.id})">✕</button>
+            </div>
+          </div>
+          <div style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:12.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${f.name}</span>
+            <span class="mono" style="font-size:11.5px;color:var(--text-muted);flex-shrink:0;">${f.size}</span>
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById('resultRows').innerHTML = queueFiles.map(f => {
+        const text = formatLink(f.url, f.name, currentFmt);
+        return `<div class="code-row"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${text.replace(/</g,'&lt;')}</span><button class="btn btn-sm" onclick="copyText('${text.replace(/'/g,"\\'")}')">复制</button></div>`;
+      }).join('');
+    }
+
+    window.removeQueue = (id) => { queueFiles = queueFiles.filter(f => f.id !== id); renderUploader(); };
+    window.copyText = (txt) => { navigator.clipboard?.writeText(txt); showToast('链接已复制到剪贴板'); };
+    window.copyAllLinks = () => {
+      const all = queueFiles.map(f => formatLink(f.url, f.name, currentFmt)).join('\n');
+      navigator.clipboard?.writeText(all);
+      showToast('已复制全部 ' + queueFiles.length + ' 条链接');
+    };
+
+    document.querySelectorAll('#formatTabs .proto-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('#formatTabs .proto-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        currentFmt = tab.dataset.fmt;
+        renderUploader();
+      });
+    });
+
+    document.getElementById('simulateSelectBtn').addEventListener('click', () => {
+      const id = Date.now();
+      queueFiles.push({ id, name: `capture-${String(id).slice(-3)}.webp`, size: '156 KB', url: `https://img.example.com/blog/2026/cap-${String(id).slice(-3)}.webp`, thumb: svgThumb('NEW ASSET', '#b45309', '#1c1917') });
+      renderUploader();
+      showToast('已模拟添加 1 张待上传图片');
+    });
+    document.getElementById('simulateUploadBtn').addEventListener('click', () => showToast('上传完成！链接已在下方生成'));
+
+    function renderGallery(keyword = '') {
+      document.getElementById('dirGrid').innerHTML = galleryDirs.map(d => `
+        <div class="dir-card" onclick="document.getElementById('crumbCurrent').textContent='${d.name}';showToast('进入目录 /img/${d.name}')">
+          <span style="color:var(--accent);font-size:16px;">▣</span>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;">${d.name}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${d.count} items</div>
+          </div>
+        </div>
+      `).join('');
+
+      const list = galleryImages.filter(i => i.name.toLowerCase().includes(keyword.toLowerCase()));
+      document.getElementById('imgGrid').innerHTML = list.map(img => {
+        const sel = selectedIds.has(img.id);
+        return `
+          <div class="img-card ${sel ? 'selected' : ''}">
+            <div class="img-thumb" onclick="toggleSelect('${img.id}')">
+              <img src="${img.thumb}" alt="${img.name}" />
+              <div class="img-overlay">
+                <div style="display:flex;justify-content:space-between;">
+                  <span class="pill mono" style="padding:2px 7px;font-size:11px;background:rgba(0,0,0,0.6);color:#fff;border:none;">${sel ? '✓ 已选' : '选择'}</span>
+                  <button class="icon-btn" onclick="event.stopPropagation();copyText('${img.url}')" title="复制链接">⎘</button>
+                </div>
+                <span class="mono" style="font-size:11px;color:rgba(255,255,255,0.85);">${img.dim}</span>
+              </div>
+            </div>
+            <div class="img-meta">
+              <div class="img-name">${img.name}</div>
+              <div class="img-sub mono"><span>${img.size}</span><span>WebP</span></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      const bar = document.getElementById('batchBar');
+      bar.classList.toggle('hidden', selectedIds.size === 0);
+      document.getElementById('selectedCount').textContent = selectedIds.size;
+    }
+
+    window.toggleSelect = (id) => { selectedIds.has(id) ? selectedIds.delete(id) : selectedIds.add(id); renderGallery(document.getElementById('imgSearch').value); };
+    window.clearSelection = () => { selectedIds.clear(); renderGallery(document.getElementById('imgSearch')?.value || ''); };
+    window.toggleSelectAll = () => {
+      if (selectedIds.size === galleryImages.length) selectedIds.clear();
+      else galleryImages.forEach(i => selectedIds.add(i.id));
+      renderGallery(document.getElementById('imgSearch').value);
+    };
+    window.deleteSelected = () => {
+      galleryImages = galleryImages.filter(i => !selectedIds.has(i.id));
+      showToast('已模拟删除 ' + selectedIds.size + ' 张图片');
+      selectedIds.clear();
+      renderGallery(document.getElementById('imgSearch').value);
+    };
+    document.getElementById('imgSearch').addEventListener('input', (e) => renderGallery(e.target.value));
+
+    renderUploader();
+    renderGallery();
+  </script>
+</body>
+</html>
